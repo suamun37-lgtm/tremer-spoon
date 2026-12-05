@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>떨림 숟가락 설계 도우미</title>
+<meta name="description" content="설문으로 손떨림 단계를 확인해 숟가락 부품 치수를 추천하고, 부품을 골라 떨림 감소 성능을 계산하는 앱">
+<meta name="theme-color" content="#04458A">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="떨림숟가락">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE work: a design tool for a capstone team and the tremor users they design for
+   IDEA a parts bench: an assembly drawing whose empty slots take the parts you pick, read like an instrument
+   PICTURE the live to-scale assembly (side view + magnet section) and the transmissibility curve under it
+   COLOUR white ground, navy #04458A leading, copper for the plates, orange accent for slots and targets
+   TYPE IBM Plex Sans KR 700 for titles and figures, 400 for text
+   LAYOUT laptop: diagram left 7/12, part picker right, results row below; phone: verdict bar, diagram, picker, results */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1520);--panel:light-dark(#f5f8fc,#142030);--ink:light-dark(#13202e,#e6edf5);--mut:light-dark(#566271,#9fadbe);--line:light-dark(#d5dde7,#2a3d54);
+--navy:light-dark(#04458a,#86b6ee);--onnavy:light-dark(#ffffff,#0d1520);--pale:light-dark(#e6eef8,#1a2b42);--blue2:light-dark(#9db9de,#4f79ad);
+--org:light-dark(#c26a1b,#f2a660);--red:light-dark(#b8322a,#ff8a7e);--grn:light-dark(#2f7d5b,#72d4a8);
+--cu:light-dark(#c8733a,#e39b63);--cu2:light-dark(#f3d9c4,#5d3c24);--mag:light-dark(#a3aeba,#7f8c9a);--blk:light-dark(#dfe7f1,#26384f);--spr:light-dark(#b8893a,#dcb366)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);background:var(--bg);color:var(--ink);font:16px/1.55 'IBM Plex Sans KR',system-ui,sans-serif;overflow-x:clip}
+body::before{content:'';position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:40}
+.band{padding-block:clamp(20px,3vw,40px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+button{font:inherit;color:inherit;cursor:pointer}
+h1{font-size:clamp(28px,3.6vw,42px);line-height:1.1;letter-spacing:-.02em;margin:0 0 8px;text-wrap:balance}
+h2{font-size:20px;margin:0 0 12px;letter-spacing:-.01em}
+h3{font-size:17px;margin:0 0 10px}
+p{margin:0 0 10px}
+.lead{font-size:17px;color:var(--mut);max-width:62ch}
+.fine{font-size:13px;color:var(--mut)}
+.top{padding-block:12px;border-bottom:1px solid var(--line)}
+.topin{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{font-weight:700;color:var(--navy);text-decoration:none;font-size:17px}
+nav{display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px}
+nav button{border:0;background:none;border-radius:999px;padding:6px 16px;font-size:15px;min-height:36px}
+nav button[aria-current=page]{background:var(--navy);color:var(--onnavy);font-weight:600}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+.primary{background:var(--navy);color:var(--onnavy);border:0;border-radius:10px;padding:11px 20px;font-weight:600;min-height:44px}
+.primary:disabled{opacity:.4;cursor:not-allowed}
+.ghost{background:none;border:1px solid var(--line);border-radius:10px;padding:9px 14px;min-height:40px}
+.ghost:hover,.chip:hover,.card:hover{border-color:var(--navy)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--org);outline-offset:2px}
+/* home */
+.doors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:20px;margin:24px 0 16px}
+.door{text-align:left;border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:0;overflow:hidden;display:flex;flex-direction:column}
+.door:hover{border-color:var(--navy)}
+.door svg{display:block;width:100%;height:auto;background:var(--pale)}
+.door .dt{padding:18px 20px 20px}
+.door b{display:block;font-size:26px;color:var(--navy);margin-bottom:4px}
+.door span{color:var(--mut)}
+.door em{display:inline-block;margin-top:12px;font-style:normal;font-weight:600;color:var(--navy)}
+/* survey */
+.rechead,.prodhead{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.steps{display:flex;gap:6px;list-style:none;padding:0;margin:0 0 18px;flex-wrap:wrap}
+.steps li{flex:1 1 120px;border-top:4px solid var(--line);padding-top:6px;font-size:14px;color:var(--mut)}
+.steps li.on{border-color:var(--navy);color:var(--ink);font-weight:600}
+.steps li.done{border-color:var(--blue2)}
+fieldset.q{border:0;padding:0;margin:0 0 22px}
+fieldset.q legend{font-weight:600;font-size:17px;margin-bottom:8px;padding:0}
+fieldset.q legend small{font-weight:400;color:var(--mut);font-size:14px;margin-left:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:9px 16px;min-height:44px;font-size:15px}
+.chip[aria-pressed=true]{background:var(--navy);color:var(--onnavy);border-color:var(--navy);font-weight:600}
+.scale{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;font-size:13px;color:var(--mut);margin-bottom:10px;text-align:center}
+.scale b{display:block;color:var(--ink);font-size:15px}
+.adl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.sv-row{display:flex;gap:6px}
+.sv{width:44px;height:44px;border:1px solid var(--line);background:var(--bg);border-radius:10px;font-weight:600}
+.sv[aria-pressed=true]{background:var(--navy);color:var(--onnavy);border-color:var(--navy)}
+.navrow{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:18px;flex-wrap:wrap}
+#need{color:var(--mut);font-size:14px}
+.sum{font-weight:600;color:var(--navy)}
+/* results */
+.res-top{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;margin-bottom:16px}
+.stg-big{font-size:clamp(30px,4vw,44px);font-weight:700;color:var(--navy);letter-spacing:-.02em;line-height:1.1;margin:4px 0 8px}
+.gauge{position:relative;display:grid;grid-template-columns:15fr 20fr 25fr 40fr;gap:3px;margin:14px 0 6px}
+.gauge i{height:12px;background:var(--pale);border-radius:3px}
+.gauge i.on{background:var(--navy)}
+.gauge u{position:absolute;top:-6px;width:3px;height:24px;background:var(--org);border-radius:2px;transform:translateX(-1px)}
+.glab{display:grid;grid-template-columns:15fr 20fr 25fr 40fr;gap:3px;font-size:13px;color:var(--mut)}
+dl.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:0}
+dl.kv dt{color:var(--mut)}
+dl.kv dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.recgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:20px;align-items:start}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--mut);font-weight:600}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:10px;margin:14px 0}
+.kpi{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--bg)}
+.kpi b{display:block;font-size:24px;color:var(--navy);font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi span{font-size:13px;color:var(--mut)}
+ul.why{margin:8px 0 14px;padding-left:20px}
+ul.why li{margin:4px 0}
+.alt{display:flex;justify-content:space-between;gap:12px;align-items:center;border-top:1px solid var(--line);padding:10px 0;flex-wrap:wrap}
+details.panel summary{cursor:pointer;font-weight:600}
+details.panel[open] summary{margin-bottom:10px}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:14px;overflow-wrap:anywhere}
+/* product */
+.verdict{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--navy);color:var(--onnavy);border-radius:10px;padding:10px 16px;margin-bottom:14px;display:flex;gap:6px 18px;flex-wrap:wrap;align-items:baseline}
+.verdict b{font-size:18px}
+.verdict.bad{background:var(--red)}
+.verdict.idle{background:var(--pale);color:var(--ink)}
+.pgrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;align-items:start}
+.col{display:flex;flex-direction:column;gap:16px}
+#dg{display:block;width:100%}
+#dg text{font-size:13px;fill:var(--ink);paint-order:stroke;stroke:var(--panel);stroke-width:3px}
+#dg .pt{fill:var(--mut);font-weight:600}
+#dg .blk{fill:var(--blk);stroke:var(--ink);stroke-width:1.2}
+#dg .car{fill:var(--pale);stroke:var(--mut);stroke-width:1}
+#dg .spr{stroke:var(--spr);stroke-width:3;stroke-linecap:round}
+#dg .cu{fill:var(--cu2);stroke:var(--cu);stroke-width:1.5;fill-opacity:.85}
+#dg .mag{fill:var(--mag);stroke:var(--ink);stroke-width:1.3}
+#dg .magh{fill:none;stroke:var(--mut);stroke-width:1.2;stroke-dasharray:5 3}
+#dg .head{fill:var(--blk);stroke:var(--ink);stroke-width:1.2}
+#dg .dim{stroke:var(--mut);stroke-width:1}
+#dg .slot{fill:none;stroke:var(--org);stroke-width:2;stroke-dasharray:6 4;cursor:pointer;animation:pulse 1.4s ease-in-out infinite}
+#dg .slot-t{fill:var(--org);font-weight:600;cursor:pointer}
+#dg .arr{stroke:var(--navy);stroke-width:2;fill:none}
+@keyframes pulse{50%{stroke-opacity:.35}}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:14px}
+.tab{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 12px;font-size:14px;min-height:40px;position:relative}
+.tab[aria-selected=true]{background:var(--navy);color:var(--onnavy);border-color:var(--navy);font-weight:600}
+.tab .dot{position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--org)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px}
+.card{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:10px;text-align:left;display:flex;flex-direction:column;gap:4px}
+.card[aria-pressed=true]{border:2px solid var(--navy);padding:9px;background:var(--pale)}
+.card .th{height:64px;display:flex;align-items:center;justify-content:center}
+.card b{font-size:15px;white-space:nowrap}
+.card small{font-size:13px;color:var(--mut)}
+.badge{display:inline-block;font-size:13px;border-radius:999px;padding:1px 8px;border:1px solid currentColor;width:max-content}
+.lv-hi{color:var(--grn)}.lv-mid{color:var(--org)}.lv-lo,.lv-none{color:var(--red)}
+.ctl{margin:0 0 16px}
+.ctl label{display:flex;justify-content:space-between;gap:12px;font-weight:600;margin-bottom:4px}
+.ctl output{font-variant-numeric:tabular-nums;color:var(--navy);white-space:nowrap}
+.ctl small{display:block;color:var(--mut);font-size:13px}
+input[type=range]{width:100%;accent-color:var(--navy);height:28px}
+select{font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.lock{display:inline-block;border:1px dashed var(--line);border-radius:8px;padding:6px 10px;color:var(--mut)}
+.fig{position:relative;height:300px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font-size:13px;fill:var(--mut);paint-order:stroke;stroke:var(--panel);stroke-width:4px}
+.fig .gl{stroke:var(--line)}
+.fig .bandr{fill:var(--pale)}
+.fig .c0{stroke:var(--navy);stroke-width:2.5;fill:none}
+.fig .c1{stroke:var(--blue2);stroke-width:2;fill:none;stroke-dasharray:6 4}
+.fig .l1{stroke:var(--mut);stroke-dasharray:5 4}
+.fig .l5{stroke:var(--org);stroke-dasharray:2 4;stroke-width:1.5}
+.fig .fnl{stroke:var(--navy);stroke-dasharray:3 3}
+.fig .hv{stroke:var(--ink);stroke-opacity:.4}
+.fig .tip{fill:var(--ink);font-weight:600}
+.scroll{overflow-x:auto}
+.tt td,.tt th{text-align:right;padding:6px 8px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tt td:first-child,.tt th:first-child{text-align:left}
+dl.met{display:grid;grid-template-columns:repeat(auto-fit,minmax(8.5em,1fr));gap:8px;margin:0 0 16px}
+dl.met div{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg)}
+dl.met dt{font-size:13px;color:var(--mut)}
+dl.met dd{margin:0;font-weight:700;font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}
+ul.checks{list-style:none;padding:0;margin:0}
+ul.checks li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px solid var(--line);font-size:15px}
+ul.checks i{font-style:normal;font-weight:700;width:24px;height:24px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;color:#fff}
+.ck-ok i{background:var(--grn)}.ck-warn i{background:var(--org)}.ck-bad i{background:var(--red)}
+ul.checks b{margin-right:6px}
+.ghostfly{position:fixed;z-index:50;border-radius:10px;background:var(--mag);border:2px solid var(--navy);pointer-events:none;transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .45s}
+.ghostfly.cu{background:var(--cu2);border-color:var(--cu)}
+.model li{margin:6px 0}
+@media(max-width:900px){.pgrid,.recgrid{grid-template-columns:minmax(0,1fr)}.col{display:contents}.o1{order:1}.o2{order:2}.o3{order:3}.o4{order:4}}
+@media(max-width:600px){.adl{grid-template-columns:minmax(0,1fr)}.sv-row{justify-content:space-between}.sv{flex:1}.fig{height:250px}th,td{padding:6px 5px}}
+@media(prefers-reduced-motion:reduce){#dg .slot{animation:none}.ghostfly{transition:none}}
+</style>
+</head>
+<body>
+
+<header class="band top"><div class="wrap topin">
+ <a class="brand" href="#home">떨림 숟가락 설계 도우미</a>
+ <nav aria-label="화면"><button data-go="home">홈</button><button data-go="recommend">추천</button><button data-go="product">제품</button></nav>
+</div></header>
+
+<main>
+<section id="v-home" class="band"><div class="wrap">
+ <h1>나에게 맞는 떨림 숟가락 찾기</h1>
+ <p class="lead">설문으로 떨림 단계를 확인해 부품 치수를 추천받거나, 자석·구리판·판스프링을 직접 골라 끼우고 떨림이 얼마나 줄어드는지 바로 확인할 수 있어요.</p>
+ <div class="doors">
+  <button class="door" data-go="recommend">
+   <svg viewBox="0 0 480 200" aria-hidden="true">
+    <rect x="40" y="26" width="170" height="154" rx="10" fill="var(--bg)" stroke="var(--line)" stroke-width="2"/>
+    <rect x="92" y="16" width="66" height="22" rx="6" fill="var(--blue2)"/>
+    <g fill="var(--navy)"><rect x="62" y="60" width="16" height="16" rx="4"/><rect x="62" y="96" width="16" height="16" rx="4"/><rect x="62" y="132" width="16" height="16" rx="4" fill="var(--line)"/></g>
+    <g fill="var(--line)"><rect x="90" y="63" width="96" height="10" rx="5"/><rect x="90" y="99" width="78" height="10" rx="5"/><rect x="90" y="135" width="88" height="10" rx="5"/></g>
+    <g transform="translate(250 40)">
+     <rect x="0" y="54" width="44" height="16" rx="3" fill="var(--pale)" stroke="var(--line)"/><rect x="48" y="54" width="54" height="16" rx="3" fill="var(--blue2)"/><rect x="106" y="54" width="34" height="16" rx="3" fill="var(--navy)"/><rect x="144" y="54" width="50" height="16" rx="3" fill="var(--pale)" stroke="var(--line)"/>
+     <rect x="118" y="44" width="4" height="36" rx="2" fill="var(--org)"/>
+     <text x="0" y="30" font-size="22" font-weight="700" fill="var(--navy)">2단계 · 중등도</text>
+     <text x="0" y="110" font-size="15" fill="var(--mut)">추천: D10×3T · 판스프링 54 mm</text>
+    </g>
+   </svg>
+   <div class="dt"><b>추천</b><span>설문 → 떨림 단계 판정 → 단계에 맞는 부품 치수 추천</span><br><em>설문 시작하기 →</em></div>
+  </button>
+  <button class="door" data-go="product">
+   <svg viewBox="0 0 480 200" aria-hidden="true">
+    <rect x="30" y="70" width="22" height="60" rx="3" fill="var(--blk)" stroke="var(--ink)"/>
+    <line x1="52" y1="84" x2="230" y2="84" stroke="var(--spr)" stroke-width="4"/><line x1="52" y1="116" x2="230" y2="116" stroke="var(--spr)" stroke-width="4"/>
+    <rect x="228" y="70" width="20" height="60" rx="3" fill="var(--blk)" stroke="var(--ink)"/>
+    <rect x="276" y="52" width="62" height="96" rx="3" fill="var(--cu2)" stroke="var(--cu)" stroke-width="2"/>
+    <rect x="270" y="82" width="74" height="36" rx="3" fill="none" stroke="var(--org)" stroke-width="2.5" stroke-dasharray="7 5"/>
+    <circle cx="307" cy="100" r="16" fill="var(--mag)" stroke="var(--ink)" stroke-width="1.5"/>
+    <rect x="338" y="96" width="50" height="8" fill="var(--blk)" stroke="var(--ink)"/><ellipse cx="420" cy="100" rx="36" ry="13" fill="var(--blk)" stroke="var(--ink)"/>
+    <rect x="340" y="12" width="74" height="36" rx="4" fill="var(--mag)" stroke="var(--ink)" stroke-width="1.5"/>
+    <path d="M360 52 C 345 70, 330 76, 312 82" stroke="var(--org)" stroke-width="2.5" fill="none" marker-end="url(#hm1)"/>
+    <defs><marker id="hm1" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="var(--org)"/></marker></defs>
+   </svg>
+   <div class="dt"><b>제품</b><span>부품을 골라 끼우면 고유진동수·감쇠·떨림 감소율이 바로 계산돼요</span><br><em>부품 고르기 →</em></div>
+  </button>
+ </div>
+ <p class="fine">계산은 팀의 ANSYS · Maxwell · MATLAB 해석 데이터를 바탕으로 한 근사 모델이에요. 설문 결과는 의료 진단이 아니에요.</p>
+</div></section>
+
+<section id="v-rec" class="band" hidden><div class="wrap">
+ <div class="rechead"><div><h1>떨림 단계 확인</h1><p class="lead">3단계 설문에 답하면 떨림 단계와 알맞은 숟가락 부품 치수를 추천해요.</p></div><button class="ghost" id="demo" type="button">예시 답변 채우기</button></div>
+ <ol class="steps" id="steps"><li>1 기본 정보</li><li>2 떨림의 특징</li><li>3 일상생활 어려움</li><li>결과</li></ol>
+ <div id="form" class="panel"></div>
+ <div class="navrow" id="navrow"><button class="ghost" id="prev" type="button">이전</button><span id="need"></span><button class="primary" id="next" type="button">다음</button></div>
+ <div id="result" hidden></div>
+</div></section>
+
+<section id="v-prod" class="band" hidden><div class="wrap">
+ <div class="prodhead"><div><h1>부품 골라 끼우기</h1><p class="lead">오른쪽에서 부품을 고르면 도면에 끼워지고, 아래에 결과가 바로 계산돼요.</p></div>
+  <div class="seg"><button class="ghost" id="preset" type="button">우리 제품 기본 구성</button><button class="ghost" id="useRec" type="button" hidden>추천 구성 불러오기</button><button class="ghost" id="clear" type="button">자석 빼기</button></div></div>
+ <div class="verdict idle" id="verdict"></div>
+ <div class="pgrid">
+  <div class="col">
+   <div class="panel o1"><svg id="dg" role="img" aria-label="숟가락 진동 차단 모듈 조립 도면"></svg>
+    <p class="fine" style="margin:6px 0 0">도면은 실제 치수 비율로 그렸어요. 점선 칸을 누르면 그 부품 목록으로 이동해요.</p></div>
+   <div class="panel o4"><h2 id="ctitle">떨림 전달률</h2><div class="fig" id="fig"></div><div class="scroll" style="margin-top:10px"><table class="tt" id="ttab"></table></div>
+    <p class="fine" style="margin:8px 0 0">전달률 T = 숟가락 머리 떨림 ÷ 손잡이 떨림. 1보다 작으면 떨림이 줄어요.</p></div>
+  </div>
+  <div class="col">
+   <div class="panel o2"><div class="tabs" role="tablist" id="tabs"></div><div id="pick"></div></div>
+   <div class="panel o3"><h2>계산 결과</h2><dl class="met" id="met"></dl><h2>점검</h2><ul class="checks" id="checks"></ul></div>
+  </div>
+ </div>
+ <details class="panel model" style="margin-top:16px"><summary>계산 모델과 데이터 출처</summary>
+  <ul>
+   <li><b>판스프링</b> k<sub>s</sub> = 113.61 × (48 ÷ (L − 2))³ × (w ÷ 4.75) N/m. 4개(위 2 · 아래 2), SUS304, 두께 0.15 mm, 양 끝 1 mm 고정. ANSYS 자유 길이 40 · 44 · 48 mm 결과와 1% 안에서 맞아요.</li>
+   <li><b>자석 음의 강성</b> |k<sub>mag</sub>| = k<sub>16</sub> × (88.06 ÷ 98.85) × e<sup>−0.227(g − 15.6)</sup>. k<sub>16</sub>은 Maxwell 공극 16 mm 보유 자석 21조합 표, 감소율은 공극 10~20 mm 스윕, 크기는 D10×3T + 20×10×5T 공극 15.6 mm 정밀 해석값(−88.06 N/m)에 맞췄어요. 40×10×5T는 해석값이 없어 두께 비율로 추정해요.</li>
+   <li><b>구리판 감쇠</b> 3T · 간격 1 mm 크기별 해석값(15×25: 0.275, 20×25: 0.302, 20×30: 0.313, 25×30: 0.322 N·s/m)을 보간하고, 2T는 3T의 0.851배(두께 스윕), 가동 자석이 다르면 자기장 세기 비율로 보정해요.</li>
+   <li><b>진동</b> 가동부 40 g(가동 자석 무게 차이 반영), 선형 1자유도 T = √[(k² + (cω)²) ÷ ((k − mω²)² + (cω)²)]. 자석 간격 '자동 맞춤'은 목표 고유진동수가 되도록 k<sub>mag</sub> = k<sub>s</sub> − m(2πf<sub>n</sub>)²을 거꾸로 풀어요.</li>
+   <li><b>한계</b> 선형 근사예요. 실제 비선형 해석에서는 4 Hz 전달률이 선형보다 약 21% 낮게 나왔어요. 자석 데이터는 공극 10~20 mm, 변위 ±6 mm 범위만 믿을 수 있고, 회전·마찰·온도는 빠져 있어요. 시제품 실험으로 확인해야 해요.</li>
+  </ul></details>
+</div></section>
+</main>
+
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s);
+const $$=(s,r=document)=>[...r.querySelectorAll(s)];
+const fmt=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'—';
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+const TAU=2*Math.PI, G=9.81, BDEC=0.2273, KREF=88.06, K16REF=98.85;
+const RHO_N=7.5e-3, RHO_CU=8.96e-3, RHO_S=7.93e-3;
+
+// ---------- 부품 데이터 ----------
+const MOV=[{id:'D8x5',lab:'D8 × 5T',R:4,T:5},{id:'D10x3',lab:'D10 × 3T',R:5,T:3},{id:'D10x5',lab:'D10 × 5T',R:5,T:5}];
+const FIX=[{id:'20x10x3',W:20,T:3},{id:'20x10x5',W:20,T:5},{id:'25x10x3',W:25,T:3},{id:'25x10x5',W:25,T:5},{id:'30x10x3',W:30,T:3},{id:'40x10x3',W:40,T:3},{id:'40x10x5',W:40,T:5}];
+FIX.forEach(f=>f.lab=`${f.W} × 10 × ${f.T}T`);
+// Maxwell: 공극 16 mm, ±1 mm 중심차분 |k_mag| (N/m), 열 = D8×5T, D10×3T, D10×5T
+const K16={'20x10x3':[18.28,56.73,64.95],'20x10x5':[29.83,98.85,115.88],'25x10x3':[10.15,102.61,95.19],'25x10x5':[42.25,102.78,132.50],'30x10x3':[15.99,87.57,90.27],'40x10x3':[35.08,78.18,182.88],'40x10x5':null};
+// 힘 대칭성 오차 (%)
+const ASY={'20x10x3':[112.2,0.39,16.91],'20x10x5':[59.17,1.63,3.64],'25x10x3':[200,13.15,10.17],'25x10x5':[10.31,1.55,5.41],'30x10x3':[150.61,9.86,18.89],'40x10x3':[3.11,10.01,73.9],'40x10x5':null};
+const mi=id=>MOV.findIndex(m=>m.id===id);
+const movOf=id=>MOV[mi(id)], fixOf=id=>FIX.find(f=>f.id===id);
+function k16(fix,mov){const j=mi(mov),row=K16[fix];if(row)return row[j];
+ const r=(K16['20x10x5'][j]/K16['20x10x3'][j]+K16['25x10x5'][j]/K16['25x10x3'][j])/2;return K16['40x10x3'][j]*r;}
+function rel(fix,mov){const row=ASY[fix];if(!row)return{lv:'none',t:'해석값 없음 · 추정',p:.6,a:null};const a=row[mi(mov)];
+ return a<=5?{lv:'hi',t:'신뢰도 높음',p:0,a}:a<=20?{lv:'mid',t:'신뢰도 보통',p:.05,a}:{lv:'lo',t:'신뢰도 낮음',p:.5,a};}
+const kmag=(fix,mov,g)=>k16(fix,mov)*(KREF/K16REF)*Math.exp(-BDEC*(g-15.6));
+const ksOf=(L,w)=>113.61*Math.pow(48/(L-2),3)*(w/4.75);
+const bax=(R,L,z)=>(L+z)/Math.hypot(R,L+z)-z/Math.hypot(R,z);
+function cOf(W,H,t,mov){const b=W<=20?0.27512+(0.30201-0.27512)*(W-15)/5:0.30201+(0.31080-0.30201)*(W-20)/5;
+ const fH=1+0.03549*(H-25)/5,ft=t===3?1:0.8514,M=movOf(mov),z=1+t/2;
+ return b*fH*ft*Math.pow(bax(M.R,M.T,z)/bax(5,3,z),2)*Math.pow(M.R/5,2);}
+const magMass=M=>Math.PI*M.R*M.R*M.T*RHO_N;
+const massOf=mov=>(40-magMass(MOV[1])+magMass(movOf(mov)))/1000;
+function Tf(f,k,c,m){const w=TAU*f,a=k-m*w*w,b=c*w;return Math.sqrt((k*k+b*b)/(a*a+b*b));}
+
+// ---------- 계산 ----------
+function compute(q){
+ const r={ok:false};r.ks=ksOf(q.sL,q.sW);
+ const mov=q.mov||'D10x3';r.m=massOf(mov);r.c=cOf(q.cuW,q.cuH,q.cuT,mov);
+ if(!q.mov||!q.fix)return r;
+ const A=kmag(q.fix,q.mov,15.6);let g,flag='';
+ if(q.gapMode==='auto'){const need=r.ks-r.m*Math.pow(TAU*q.fnT,2);
+  if(need<=0){g=20;flag='soft';}else{g=15.6-Math.log(need/A)/BDEC;if(g<10){g=10;flag='weak';}else if(g>20){g=20;flag='strong';}}}
+ else g=q.gap;
+ r.g=g;r.flag=flag;r.km=kmag(q.fix,q.mov,g);r.keff=r.ks-r.km;r.stable=r.keff>0;
+ r.fn=r.stable?Math.sqrt(r.keff/r.m)/TAU:NaN;r.zeta=r.stable?r.c/(2*Math.sqrt(r.m*r.keff)):NaN;
+ const kHi=r.ks-1.1*r.km,kLo=r.ks-0.9*r.km;r.robust=kHi>0;
+ r.fnLo=kHi>0?Math.sqrt(kHi/r.m)/TAU:NaN;r.fnHi=kLo>0?Math.sqrt(kLo/r.m)/TAU:NaN;r.spread=r.robust?(r.fnHi-r.fnLo)/r.fn:Infinity;
+ r.T={};
+ if(r.stable){let s=0,n=0;for(let f=q.band[0];f<=q.band[1]+1e-9;f+=0.25){s+=Tf(f,r.keff,r.c,r.m);n++;}r.avgT=s/n;
+  [1,4,5,6,8,10,12].forEach(f=>r.T[f]=Tf(f,r.keff,r.c,r.m));}
+ const M=movOf(q.mov),F=fixOf(q.fix);
+ r.sag=r.stable?q.food*G/r.keff:Infinity;r.pre=r.m*G/r.ks*1000;
+ r.allow=(q.cuH-2*M.R)/2;r.move=r.sag+q.amp;r.inside=r.move<=r.allow;
+ r.stack=M.T+2*g+2*F.T;
+ r.parts=2*F.W*10*F.T*RHO_N+magMass(M)+2*q.cuW*q.cuH*q.cuT*RHO_CU+4*q.sL*q.sW*0.15*RHO_S;
+ r.rel=rel(q.fix,q.mov);r.ok=true;return r;}
+
+// ---------- 설문 ----------
+const Q1=[['age','나이대',['50대 미만','50대','60대','70대','80대 이상']],['diag','떨림 진단을 받은 적이 있나요?',['본태성 떨림','파킨슨병','기타','진단 없음']],['dur','떨림이 시작된 지 얼마나 됐나요?',['1년 미만','1~5년','5~10년','10년 이상']],['hand','주로 사용하는 손',['오른손','왼손','양손']]];
+const Q2=[['when','언제 가장 많이 떨리나요?',['가만히 쉴 때','물건을 들거나 자세를 유지할 때','무언가를 하려고 움직일 때']],['parts','어느 부위가 떨리나요?',['오른손','왼손','머리','목소리','다리'],1],['worse','떨림이 심해지는 상황',['긴장 · 스트레스','피곤할 때','커피 마신 후','추울 때'],1],['size','떨림 크기',['거의 안 보임','눈에 띔','물건을 놓칠 정도']]];
+const ADL=['숟가락으로 국이나 수프 떠먹기','젓가락으로 반찬 집기','컵에 든 물 흘리지 않고 마시기','물이나 음료 따르기','쟁반이나 그릇 들고 옮기기','글씨 쓰기, 서명하기','단추 잠그기, 열쇠 꽂기','휴대폰 화면 누르기'];
+const SCALE=['전혀 어렵지 않음','조금 어려움','어려움','많이 어려움','혼자서는 못 함'];
+const STG=[['0단계 · 불편 적음','떨림으로 인한 불편이 거의 없어요. 보조 숟가락이 꼭 필요하진 않지만, 쓴다면 가볍고 단단한 구성이 맞아요.'],['1단계 · 경도','떨림이 작고 일부 동작만 불편해요. 처짐이 적고 가벼운 구성이 맞아요.'],['2단계 · 중등도','식사 동작이 눈에 띄게 불편해요. 떨림을 충분히 걸러 주는 구성이 필요해요.'],['3단계 · 중증','혼자 식사하기 어려울 정도예요. 큰 떨림에도 버티도록 감쇠를 키운 구성이 필요해요.']];
+
+function blankAns(){return{age:null,diag:null,dur:null,hand:null,when:null,parts:[],worse:[],size:null,adl:Array(8).fill(null)};}
+const DEF_CFG={mov:null,fix:null,cuW:15,cuH:25,cuT:3,sL:46,sW:4.75,gapMode:'auto',fnT:2.5,gap:15.6,food:5,amp:1,band:[4,12]};
+let S={view:'home',step:0,ans:blankAns(),cfg:{...DEF_CFG},tab:'mov',rec:null,recCfg:null};
+
+function judge(a){
+ const adl=a.adl.reduce((s,v)=>s+(v||0),0),eat=a.adl.slice(0,4).reduce((s,v)=>s+(v||0),0);
+ const Sx=0.65*adl/32+0.35*a.size/2;
+ let st=Sx<0.15?0:Sx<0.35?1:Sx<0.6?2:3;const notes=[];
+ if(a.size===2&&st<2){st=2;notes.push('떨림 크기가 "물건을 놓칠 정도"라 2단계 이상으로 올렸어요.');}
+ if(eat>=12&&st<3){st=3;notes.push('식사 4개 동작 점수가 12점 이상이라 3단계로 올렸어요.');}
+ let band,btype;
+ if(a.diag===1||a.when===0){band=[4,6];btype='안정 시 떨림형 (파킨슨형)';}
+ else{const base=[[7,12],[6,11],[5,10],[4,9],[4,8]][a.age],adj=[0,0,-0.5,-1][a.dur];const lo=Math.max(4,base[0]+adj);band=[lo,Math.max(lo+3,base[1]+adj)];btype='동작 · 자세 떨림형 (본태성형)';}
+ const amp=[0.5,1.5,3][a.size]+(a.worse.length>=2?0.5:0);
+ const fnT=clamp(Math.round(band[0]/2*10)/10,2,3),zt=[0.2,0.2,0.25,0.3][st];
+ return{adl,eat,Sx,st,notes,band,btype,amp,fnT,zt};}
+
+function recommend(t){
+ let best=null,alts=[],fnUsed=null;
+ for(let fnT=t.fnT;fnT<=3.51&&!best;fnT=Math.round((fnT+0.1)*10)/10){
+  const pool=[];
+  for(const M of MOV)for(const F of FIX){if(F.id==='40x10x5')continue;const rl=rel(F.id,M.id);if(rl.lv==='lo')continue;
+   for(let L=40;L<=55;L++)for(const w of [4.5,4.75,5])for(const W of [15,20,25])for(const H of [25,30])for(const tt of [2,3]){
+    const q={mov:M.id,fix:F.id,sL:L,sW:w,cuW:W,cuH:H,cuT:tt,gapMode:'auto',fnT,gap:15.6,food:t.food,amp:t.amp,band:t.band};
+    const r=compute(q);if(!r.ok||r.flag||!r.robust||!r.inside)continue;
+    pool.push({q,r,sc:r.avgT+1.5*Math.abs(r.zeta-t.zt)+rl.p+0.3*r.spread+0.004*(L-40)+0.0015*r.stack+0.003*Math.max(F.W,W)+(M.id==='D10x3'?0:0.03)});}}
+  if(pool.length){pool.sort((a,b)=>a.sc-b.sc);best=pool[0];fnUsed=fnT;const seen=new Set([best.q.mov+best.q.fix]);
+   for(const p of pool){const k=p.q.mov+p.q.fix;if(!seen.has(k)){seen.add(k);alts.push(p);if(alts.length===2)break;}}}}
+ return{best,alts,fnUsed};}
+
+// ---------- 화면 전환 ----------
+const VIEWS={home:'v-home',recommend:'v-rec',product:'v-prod'};
+function go(v,push=true){S.view=v;Object.entries(VIEWS).forEach(([k,id])=>$('#'+id).hidden=k!==v);
+ $$('nav button').forEach(b=>b.dataset.go===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+ if(push){const h=v==='home'?'':'#'+v;try{if(location.hash!==h)history.replaceState(null,'',h||location.pathname+location.search);}catch(e){}}
+ if(v==='recommend')renderSurvey();if(v==='product')renderProduct();window.scrollTo(0,0);}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(b){e.preventDefault();go(b.dataset.go);}});
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);go(VIEWS[h]?h:'home',false);});
+
+// ---------- 설문 화면 ----------
+function qBlock(k,label,opts,multi){const v=S.ans[k];
+ return `<fieldset class="q"><legend>${label}${multi?'<small>여러 개 선택</small>':''}</legend><div class="chips">${opts.map((t,i)=>`<button type="button" class="chip" data-k="${k}" data-i="${i}" ${multi?'data-m="1"':''} aria-pressed="${multi?v.includes(i):v===i}">${t}</button>`).join('')}</div></fieldset>`;}
+function missing(){const a=S.ans;if(S.step===0)return Q1.filter(q=>a[q[0]]===null).length;
+ if(S.step===1)return['when','size'].filter(k=>a[k]===null).length;if(S.step===2)return a.adl.filter(v=>v===null).length;return 0;}
+function renderSurvey(){
+ $$('#steps li').forEach((li,i)=>{li.className=i===S.step?'on':i<S.step?'done':'';});
+ const res=S.step===3;$('#form').hidden=res;$('#navrow').hidden=res;$('#result').hidden=!res;
+ if(res){renderResult();return;}
+ let h='';
+ if(S.step===0)h=Q1.map(q=>qBlock(...q)).join('');
+ if(S.step===1)h=Q2.map(q=>qBlock(q[0],q[1],q[2],q[3])).join('');
+ if(S.step===2){const tot=S.ans.adl.reduce((s,v)=>s+(v||0),0);
+  h=`<p>각 동작이 얼마나 어려운지 0~4점으로 골라 주세요. 지금 합계 <span class="sum">${tot} / 32점</span></p>
+  <div class="scale">${SCALE.map((t,i)=>`<div><b>${i}</b>${t}</div>`).join('')}</div>
+  ${ADL.map((t,j)=>`<div class="adl"><div>${j+1}. ${t}</div><div class="sv-row">${[0,1,2,3,4].map(v=>`<button type="button" class="sv" data-k="adl" data-j="${j}" data-i="${v}" aria-pressed="${S.ans.adl[j]===v}" aria-label="${t} ${v}점">${v}</button>`).join('')}</div></div>`).join('')}`;}
+ $('#form').innerHTML=h;updNav();}
+function updNav(){const n=missing();$('#need').textContent=n?`남은 필수 문항 ${n}개`:'모두 답했어요';$('#next').disabled=n>0;$('#prev').disabled=S.step===0;$('#next').textContent=S.step===2?'결과 보기':'다음';}
+$('#form').addEventListener('click',e=>{const b=e.target.closest('button[data-k]');if(!b)return;const k=b.dataset.k,i=+b.dataset.i;
+ if(k==='adl'){S.ans.adl[+b.dataset.j]=i;$$(`button[data-k="adl"][data-j="${b.dataset.j}"]`).forEach(x=>x.setAttribute('aria-pressed',+x.dataset.i===i));
+  $('.sum').textContent=`${S.ans.adl.reduce((s,v)=>s+(v||0),0)} / 32점`;}
+ else if(b.dataset.m){const arr=S.ans[k],p=arr.indexOf(i);p<0?arr.push(i):arr.splice(p,1);b.setAttribute('aria-pressed',p<0);}
+ else{S.ans[k]=i;$$(`button[data-k="${k}"]`).forEach(x=>x.setAttribute('aria-pressed',+x.dataset.i===i));}
+ updNav();});
+$('#next').onclick=()=>{if(missing())return;if(S.step===2){S.rec=null;}S.step++;renderSurvey();$('#v-rec').scrollIntoView();};
+$('#prev').onclick=()=>{if(S.step>0){S.step--;renderSurvey();}};
+$('#demo').onclick=()=>{S.ans={age:3,diag:0,dur:3,hand:0,when:2,parts:[0,2],worse:[0,1],size:1,adl:[3,2,3,3,2,3,2,1]};S.step=3;S.rec=null;renderSurvey();};
+
+function partRows(q,r){const M=movOf(q.mov),F=fixOf(q.fix);
+ return `<table><tr><th>부품</th><th>치수</th></tr>
+ <tr><td>가동 자석 (원형) 1개</td><td class="n">${M.lab}</td></tr>
+ <tr><td>고정 자석 (사각) 2개</td><td class="n">${F.lab}</td></tr>
+ <tr><td>자석 간격 (공극)</td><td class="n">${fmt(r.g,1)} mm</td></tr>
+ <tr><td>구리판 2개</td><td class="n">${q.cuW} × ${q.cuH} × ${q.cuT}T</td></tr>
+ <tr><td>판스프링 4개</td><td class="n">${q.sL} × ${q.sW.toFixed(2)} × 0.15</td></tr></table>`;}
+function renderResult(){
+ const J=judge(S.ans);
+ if(!S.rec){S.rec={J,R:recommend({fnT:J.fnT,zt:J.zt,amp:J.amp,band:J.band,food:5})};}
+ const {R}=S.rec,b=R.best,pos=clamp(J.Sx,0,1)*100;
+ let h=`<div class="res-top"><div class="panel"><div class="fine">나의 떨림 단계</div><div class="stg-big">${STG[J.st][0]}</div><p>${STG[J.st][1]}</p>
+  <div class="gauge">${[0,1,2,3].map(i=>`<i class="${i<=J.st?'on':''}"></i>`).join('')}<u style="left:${pos}%"></u></div>
+  <div class="glab"><span>0</span><span>1 경도</span><span>2 중등도</span><span>3 중증</span></div>
+  <dl class="kv" style="margin-top:14px"><dt>일상생활 어려움</dt><dd>${J.adl} / 32점</dd><dt>식사 동작 4개</dt><dd>${J.eat} / 16점</dd><dt>떨림 크기</dt><dd>${Q2[3][2][S.ans.size]}</dd><dt>종합 지수</dt><dd>${fmt(J.Sx,2)}</dd></dl>
+  ${J.notes.map(n=>`<p class="fine" style="margin-top:8px">${n}</p>`).join('')}</div>
+  <div class="panel"><h3>설계 목표</h3><dl class="kv">
+  <dt>떨림 유형</dt><dd>${J.btype}</dd><dt>예상 떨림 주파수</dt><dd>${J.band[0]}~${J.band[1]} Hz</dd>
+  <dt>목표 고유진동수</dt><dd>${fmt(R.fnUsed??J.fnT,1)} Hz${R.fnUsed&&R.fnUsed>J.fnT+1e-9?` <span class="fine">(처음 ${fmt(J.fnT,1)} Hz에서 조정)</span>`:''}</dd>
+  <dt>목표 감쇠비</dt><dd>${J.zt}</dd><dt>떨림 진폭 가정</dt><dd>${J.amp} mm</dd><dt>음식 무게 가정</dt><dd>5 g</dd></dl>
+  <p class="fine" style="margin-top:10px">가장 낮은 떨림 주파수의 절반을 고유진동수로 잡아, 그 주파수부터 떨림이 줄어들게 했어요.</p></div></div>`;
+ if(!b){h+=`<div class="panel"><h2>추천 구성을 찾지 못했어요</h2><p>고른 부품 범위로는 이 조건(떨림 ${J.amp} mm, 음식 5 g)을 모두 만족하는 조합이 없어요. 제품 화면에서 구리판 높이를 키우거나 판스프링을 길게 해 보세요.</p></div>`;}
+ else{const q=b.q,r=b.r;
+  h+=`<div class="panel"><h2>추천 숟가락</h2><div class="recgrid"><div>${partRows(q,r)}
+   <div class="kpis"><div class="kpi"><b>${Math.round((1-r.avgT)*100)}%</b><span>${J.band[0]}~${J.band[1]} Hz 평균 떨림 감소</span></div>
+   <div class="kpi"><b>${fmt(r.fn,2)} Hz</b><span>고유진동수</span></div><div class="kpi"><b>${fmt(r.zeta,2)}</b><span>감쇠비</span></div></div></div>
+   <div><div class="fig" id="rfig"></div><p class="fine">선형 모델로 계산한 떨림 전달률이에요. 색칠한 칸이 나의 떨림 주파수 대역이에요.</p></div></div>
+   <h3 style="margin-top:6px">이렇게 고른 이유</h3><ul class="why">
+   <li>고유진동수 ${fmt(r.fn,2)} Hz: 떨림 대역 ${J.band[0]}~${J.band[1]} Hz에서 전달률 ${fmt(Tf(J.band[0],r.keff,r.c,r.m),2)}~${fmt(Tf(J.band[1],r.keff,r.c,r.m),2)}로 떨림이 줄어요.</li>
+   <li>판스프링 ${q.sL} mm: 자석 힘이 ±10% 달라져도 안정해요 (고유진동수 ${fmt(r.fnLo,2)}~${fmt(r.fnHi,2)} Hz${r.fnLo<0.6*r.fn?', 범위가 넓어 시제품에서 간격 확인이 꼭 필요해요':''}).</li>
+   <li>구리판 ${q.cuW}×${q.cuH}×${q.cuT}T: 감쇠비 ${fmt(r.zeta,2)}로 목표 ${J.zt}에 가까워요.</li>
+   <li>자석 ${movOf(q.mov).lab} + ${fixOf(q.fix).lab}: Maxwell 해석 ${r.rel.t} (힘 대칭 오차 ${fmt(r.rel.a,1)}%).</li>
+   <li>음식 5 g 처짐 ${fmt(r.sag,1)} mm + 떨림 ${J.amp} mm = ${fmt(r.move,1)} mm로 구리판 여유 ${fmt(r.allow,1)} mm 안에 있어요.</li></ul>
+   <button class="primary" id="openRec" type="button">제품 화면에서 조립해 보기</button></div>`;
+  if(R.alts.length)h+=`<div class="panel" style="margin-top:16px"><h3>다른 후보</h3>${R.alts.map((a,i)=>`<div class="alt"><div><b>${movOf(a.q.mov).lab} + ${fixOf(a.q.fix).lab}</b><br><span class="fine">공극 ${fmt(a.r.g,1)} mm · 구리판 ${a.q.cuW}×${a.q.cuH}×${a.q.cuT}T · 판스프링 ${a.q.sL} mm · 평균 감소 ${Math.round((1-a.r.avgT)*100)}% · ζ ${fmt(a.r.zeta,2)}</span></div><button class="ghost" type="button" data-alt="${i}">이 구성 보기</button></div>`).join('')}</div>`;}
+ h+=`<details class="panel" style="margin-top:16px"><summary>판정 근거</summary><ul>
+  <li><b>종합 지수</b> = 0.65 × (일상생활 점수 ÷ 32) + 0.35 × (떨림 크기 0·1·2 ÷ 2) = ${fmt(J.Sx,2)}. 0.15 미만 0단계, 0.35 미만 1단계, 0.6 미만 2단계, 그 이상 3단계. 떨림 크기 "물건을 놓칠 정도"는 2단계 이상, 식사 4개 동작 12점 이상은 3단계로 올려요. 팀이 정한 임의 기준이에요.</li>
+  <li><b>떨림 주파수</b> 파킨슨병이거나 쉴 때 가장 떨리면 4~6 Hz(안정 시 떨림)로 봐요. 그 밖에는 본태성 떨림 범위 4~12 Hz 안에서 나이가 많고 떨림이 오래될수록 낮은 쪽으로 잡아요(본태성 떨림 주파수는 시간이 지나며 낮아지는 것으로 알려져 있어요).</li>
+  <li><b>떨림 진폭</b> 거의 안 보임 0.5 mm, 눈에 띔 1.5 mm, 물건을 놓칠 정도 3 mm로 가정하고, 심해지는 상황이 2개 이상이면 0.5 mm를 더해요.</li>
+  <li><b>부품 고르기</b> 판스프링 길이 40~55 mm, 폭 4.5·4.75·5 mm, 구리판 15·20·25 × 25·30 mm · 2T·3T, 자석 18조합(신뢰도 낮은 조합 제외)을 모두 계산해, 자석 힘 ±10%에도 안정하고 처짐+떨림이 구리판 안에 드는 것 중 떨림 감소 · 감쇠비 · 크기 · 데이터 신뢰도(해석된 D10×3T 우선)를 따져 가장 좋은 구성을 골라요. 조건을 만족하는 구성이 없으면 목표 고유진동수를 0.1 Hz씩 올려요.</li></ul></details>
+  <p class="fine" style="margin-top:12px">이 결과는 설문으로 추정한 참고용 단계예요. 의료 진단이 아니며, 떨림이 심해지면 신경과 진료를 받아 보세요.</p>
+  <div class="navrow"><button class="ghost" type="button" id="redo">설문 다시 하기</button></div>`;
+ $('#result').innerHTML=h;
+ if(b){chart($('#rfig'),{curves:[{k:b.r.keff,c:b.r.c,m:b.r.m,cls:'c0'}],band:J.band,fn:b.r.fn});
+  $('#openRec').onclick=()=>openCfg(b.q,J);}
+ $$('[data-alt]').forEach(x=>x.onclick=()=>openCfg(R.alts[+x.dataset.alt].q,J));
+ $('#redo').onclick=()=>{S.ans=blankAns();S.step=0;S.rec=null;renderSurvey();};}
+function openCfg(q,J){S.cfg={...q,band:J.band.slice(),amp:J.amp,food:5};S.recCfg={...S.cfg};go('product');}
+
+// ---------- 제품 화면 ----------
+const TABS=[['mov','가동 자석'],['fix','고정 자석'],['cu','구리판'],['spr','판스프링'],['cond','간격 · 조건']];
+function renderTabs(){const q=S.cfg;$('#tabs').innerHTML=TABS.map(([k,t])=>`<button class="tab" role="tab" type="button" data-tab="${k}" aria-selected="${S.tab===k}">${t}${(k==='mov'&&!q.mov)||(k==='fix'&&!q.fix)?'<span class="dot" aria-label="비어 있음"></span>':''}</button>`).join('');}
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b){S.tab=b.dataset.tab;renderTabs();renderPick();}});
+function sl(id,lab,min,max,step,val,unit,note){return `<div class="ctl"><label for="${id}">${lab}<output id="${id}-o">${val}${unit}</output></label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}">${note?`<small>${note}</small>`:''}</div>`;}
+function renderPick(){const q=S.cfg,curM=q.mov||'D10x3';let h='';
+ if(S.tab==='mov')h=`<p class="fine">숟가락 머리와 함께 움직이는 원형 자석이에요.</p><div class="cards">${MOV.map(M=>`<button type="button" class="card" data-pm="${M.id}" aria-pressed="${q.mov===M.id}"><span class="th"><svg width="64" height="60" viewBox="0 0 64 60"><circle cx="24" cy="30" r="${M.R*2.6}" fill="var(--mag)" stroke="var(--ink)"/><rect x="${50-M.T*1.3}" y="${30-M.R*2.6}" width="${M.T*2.6}" height="${M.R*5.2}" fill="var(--mag)" stroke="var(--ink)"/></svg></span><b>${M.lab}</b><small>지름 ${M.R*2} · 두께 ${M.T} mm · ${fmt(magMass(M),1)} g</small></button>`).join('')}</div>`;
+ if(S.tab==='fix')h=`<p class="fine">손잡이 쪽에 양옆으로 1개씩 고정되는 사각 자석이에요. 신뢰도는 ${q.mov?'고른 가동 자석':'D10 × 3T'}과의 Maxwell 해석 기준이에요.</p><div class="cards">${FIX.map(F=>{const rl=rel(F.id,curM);return `<button type="button" class="card" data-pf="${F.id}" aria-pressed="${q.fix===F.id}"><span class="th"><svg width="110" height="40" viewBox="0 0 110 40"><rect x="${55-F.W*1.3}" y="7" width="${F.W*2.6}" height="26" fill="var(--mag)" stroke="var(--ink)"/></svg></span><b>${F.lab}</b><span class="badge lv-${rl.lv}">${rl.t}</span></button>`;}).join('')}</div>`;
+ if(S.tab==='cu')h=`<div class="ctl"><label>두께</label><div class="seg">${[2,3].map(t=>`<button type="button" class="chip" data-ct="${t}" aria-pressed="${q.cuT===t}">${t}T</button>`).join('')}</div></div>
+  ${sl('cuW','가로 (숟가락 축 방향)',15,25,1,q.cuW,' mm')}${sl('cuH','세로 (떨림 방향)',25,30,1,q.cuH,' mm','세로가 길수록 자석이 위아래로 움직일 여유가 커져요.')}<p class="fine">가동 자석과 구리판 간격은 1 mm로 고정이에요.</p>`;
+ if(S.tab==='spr')h=`${sl('sL','길이',40,55,1,q.sL,' mm',`양 끝 1 mm씩 고정 → 자유 길이 ${q.sL-2} mm`)}${sl('sW','폭',4.5,5,0.05,q.sW.toFixed(2),' mm')}<div class="ctl"><label>두께</label><span class="lock">0.15 mm 고정 · SUS304 · 4개</span></div>`;
+ if(S.tab==='cond')h=`<div class="ctl"><label>자석 간격 정하는 방법</label><div class="seg"><button type="button" class="chip" data-gm="auto" aria-pressed="${q.gapMode==='auto'}">목표 고유진동수에 자동 맞춤</button><button type="button" class="chip" data-gm="man" aria-pressed="${q.gapMode!=='auto'}">직접 입력</button></div></div>
+  ${q.gapMode==='auto'?sl('fnT','목표 고유진동수',2,3.5,0.1,q.fnT.toFixed(1),' Hz','낮을수록 떨림을 더 거르지만 음식 무게에 더 처져요.'):sl('gap','자석 간격 (공극)',10,20,0.1,q.gap.toFixed(1),' mm','해석 데이터가 있는 10~20 mm 범위예요.')}
+  ${sl('food','음식 무게',0,10,0.5,q.food,' g','국 한 숟가락은 대략 5~10 g이에요.')}${sl('amp','떨림 크기 (진폭)',0.5,3.5,0.5,q.amp,' mm')}
+  <div class="ctl"><label for="band">비교할 떨림 대역</label><select id="band">${bandOpts().map(o=>`<option value="${o[0]}" ${o[0]===q.band.join('-')?'selected':''}>${o[1]}</option>`).join('')}</select></div>`;
+ $('#pick').innerHTML=h;}
+function bandOpts(){const o=[['4-12','손떨림 전체 4~12 Hz'],['4-6','안정 시 떨림형 4~6 Hz'],['6-12','동작 떨림형 6~12 Hz']];
+ const b=S.cfg.band.join('-');if(!o.some(x=>x[0]===b))o.unshift([b,`추천 결과 ${S.cfg.band[0]}~${S.cfg.band[1]} Hz`]);return o;}
+function fly(from,slot,cls,done){const t=$(`#dg [data-slot="${slot}"]`);
+ if(!from||!t||matchMedia('(prefers-reduced-motion: reduce)').matches){done();return;}
+ const a=from.getBoundingClientRect(),b=t.getBoundingClientRect(),d=document.createElement('div');
+ d.className='ghostfly '+cls;d.style.cssText=`left:${a.left}px;top:${a.top}px;width:${a.width}px;height:${a.height}px`;document.body.appendChild(d);
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{d.style.transform=`translate(${b.left+b.width/2-a.left-a.width/2}px,${b.top+b.height/2-a.top-a.height/2}px) scale(${clamp(b.width/a.width,.25,1)})`;d.style.opacity='.6';}));
+ setTimeout(()=>{d.remove();done();},470);}
+$('#pick').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const q=S.cfg;
+ if(b.dataset.pm){const id=b.dataset.pm;fly(b.querySelector('.th'),'mov','',()=>{q.mov=id;update(true);});}
+ else if(b.dataset.pf){const id=b.dataset.pf;fly(b.querySelector('.th'),'fix','',()=>{q.fix=id;update(true);});}
+ else if(b.dataset.ct){q.cuT=+b.dataset.ct;update(true);}
+ else if(b.dataset.gm){q.gapMode=b.dataset.gm;if(q.gapMode==='man'&&S.res&&S.res.ok)q.gap=Math.round(S.res.g*10)/10;update(true);}});
+$('#pick').addEventListener('input',e=>{const el=e.target,q=S.cfg,v=+el.value;
+ if(el.id==='band'){q.band=el.value.split('-').map(Number);update(false);return;}
+ if(!(el.id in q))return;q[el.id]=v;const o=$('#'+el.id+'-o');
+ if(o)o.textContent=(el.id==='sW'?v.toFixed(2):el.id==='fnT'||el.id==='gap'?v.toFixed(1):v)+({cuW:' mm',cuH:' mm',sL:' mm',sW:' mm',fnT:' Hz',gap:' mm',food:' g',amp:' mm'}[el.id]);
+ if(el.id==='sL'){const s=el.parentNode.querySelector('small');if(s)s.textContent=`양 끝 1 mm씩 고정 → 자유 길이 ${v-2} mm`;}
+ update(false);});
+$('#preset').onclick=()=>{Object.assign(S.cfg,{mov:'D10x3',fix:'20x10x5',cuW:15,cuH:25,cuT:3,sL:46,sW:4.75});update(true);};
+$('#useRec').onclick=()=>{if(S.recCfg){S.cfg={...S.recCfg};update(true);}};
+$('#clear').onclick=()=>{S.cfg.mov=null;S.cfg.fix=null;update(true);};
+$('#dg').addEventListener('click',e=>{const s=e.target.closest('[data-slot]');if(s){S.tab=s.dataset.slot.startsWith('mov')?'mov':'fix';renderTabs();renderPick();$('#pick').scrollIntoView({block:'nearest',behavior:'smooth'});}});
+function renderProduct(){$('#useRec').hidden=!S.recCfg;renderTabs();renderPick();update(false);}
+function update(full){S.res=compute(S.cfg);if(full){renderTabs();renderPick();}drawDiagram();renderResults();}
+
+// ---------- 도면 ----------
+function drawDiagram(){const svg=$('#dg'),W=svg.clientWidth||640,q=S.cfg,r=S.res;
+ const M=q.mov?movOf(q.mov):null,F=q.fix?fixOf(q.fix):null,g=r&&r.ok?r.g:15.6;
+ const L=q.sL,fw=F?F.W:20,Xc=L+5+Math.max(fw,q.cuW)/2+2,xe=Xc+6+14+26,x0=-9,yhA=Math.max(q.cuH/2,9)+5;
+ const sA=Math.min((W-24)/(xe-x0),(300-74)/(2*yhA)),AH=2*yhA*sA+74;
+ const mtB=M?M.T:3,ftB=F?F.T:5,ztB=mtB+2*g+2*ftB,yhB=Math.max(q.cuH,10)/2+4;
+ const sB=Math.min((W-24)/(ztB+4),(330-92)/(2*yhB)),BH=2*yhB*sB+92,H=AH+BH,AW=W,BW=W;
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.height=H+'px';let o='';
+ {const s=sA,yh=yhA,ox=12-x0*s,oy=44+yh*s,X=x=>ox+x*s,Y=y=>oy-y*s;
+  const R=(a,b,c,d,cls,ex='')=>`<rect class="${cls}" x="${X(a)}" y="${Y(d)}" width="${(c-a)*s}" height="${(d-b)*s}" ${ex}/>`;
+  o+=`<text class="pt" x="12" y="20">옆에서 본 모습</text>`;
+  o+=R(-7,-9,1,9,'blk')+`<line class="spr" x1="${X(0)}" y1="${Y(6.5)}" x2="${X(L)}" y2="${Y(6.5)}"/><line class="spr" x1="${X(0)}" y1="${Y(-6.5)}" x2="${X(L)}" y2="${Y(-6.5)}"/>`;
+  o+=R(L-1,-9,L+5,9,'blk')+R(L+5,-5.5,Xc+6,5.5,'car')+R(Xc-q.cuW/2,-q.cuH/2,Xc+q.cuW/2,q.cuH/2,'cu');
+  o+=F?R(Xc-F.W/2,-5,Xc+F.W/2,5,'magh'):'';
+  o+=M?`<circle class="mag" cx="${X(Xc)}" cy="${Y(0)}" r="${M.R*s}"/>`:`<circle class="slot" data-slot="mov" cx="${X(Xc)}" cy="${Y(0)}" r="${5*s}"/>`;
+  o+=R(Xc+6,-1.5,Xc+20,1.5,'blk')+`<ellipse class="head" cx="${X(Xc+32)}" cy="${Y(0.5)}" rx="${12*s}" ry="${4.5*s}"/>`;
+  o+=`<text x="${X(L/2)}" y="${Y(6.5)-8}" text-anchor="middle">판스프링 ${L} × ${q.sW.toFixed(2)} mm</text>`;
+  o+=`<text x="${X(Xc)}" y="${Y(-q.cuH/2)+18}" text-anchor="middle">구리판 ${q.cuW}×${q.cuH}×${q.cuT}T</text>`;
+  o+=`<path class="arr" d="M${X(Xc+32)} ${Y(5)} v${-34}"/><path class="arr" d="M${X(Xc+32)-5} ${Y(5)-26} l5 -8 l5 8"/><text x="${X(Xc+32)}" y="${Y(5)-44}" text-anchor="middle">떨림 ↕</text>`;
+  if(!M)o+=`<text class="slot-t" data-slot="mov" x="${X(Xc)}" y="${Y(0)+4}" text-anchor="middle">?</text>`;}
+ {const mt=mtB,ft=ftB,zt=ztB,yh=yhB,offX=0,offY=AH;o+=`<line class="dim" x1="12" x2="${W-12}" y1="${AH-6}" y2="${AH-6}" style="stroke:var(--line)"/>`;
+  const s=sB,cx=offX+BW/2,cy=offY+50+yh*s,X=z=>cx+z*s,Y=y=>cy-y*s;
+  const R=(a,b,c,d,cls,ex='')=>`<rect class="${cls}" x="${X(Math.min(a,c))}" y="${Y(Math.max(b,d))}" width="${Math.abs(c-a)*s}" height="${Math.abs(d-b)*s}" ${ex}/>`;
+  o+=`<text class="pt" x="${offX+12}" y="${offY+20}">자석부 단면 (축 방향에서 본 모습)</text>`;
+  const z1=mt/2+1,z2=z1+q.cuT,zf=mt/2+g;
+  o+=R(z1,-q.cuH/2,z2,q.cuH/2,'cu')+R(-z1,-q.cuH/2,-z2,q.cuH/2,'cu');
+  if(F)o+=R(zf,-5,zf+ft,5,'mag')+R(-zf,-5,-zf-ft,5,'mag');
+  else o+=R(zf,-5,zf+ft,5,'slot','data-slot="fix"')+R(-zf,-5,-zf-ft,5,'slot','data-slot="fix2"')+`<text class="slot-t" data-slot="fix" x="${X(zf+ft/2)}" y="${Y(-5)+18}" text-anchor="middle">고정 자석</text>`;
+  const mr=M?M.R:5;o+=M?R(-mt/2,-mr,mt/2,mr,'mag'):R(-mt/2,-mr,mt/2,mr,'slot','data-slot="movb"');
+  const yd=Y(yh-1);o+=`<line class="dim" x1="${X(mt/2)}" y1="${yd}" x2="${X(zf)}" y2="${yd}"/><line class="dim" x1="${X(mt/2)}" y1="${yd-5}" x2="${X(mt/2)}" y2="${Y(mr)}"/><line class="dim" x1="${X(zf)}" y1="${yd-5}" x2="${X(zf)}" y2="${Y(5)}"/>`;
+  o+=`<text x="${(X(mt/2)+X(zf))/2}" y="${yd-7}" text-anchor="middle">공극 ${fmt(g,1)}</text>`;
+  const yb=Y(-yh+1);o+=`<line class="dim" x1="${X(-zt/2)}" y1="${yb}" x2="${X(zt/2)}" y2="${yb}"/><text x="${cx}" y="${yb+18}" text-anchor="middle">묶음 폭 ${fmt(zt,1)} mm</text>`;
+  if(M&&F)o+=`<text x="${X(-(zf+mt/2)/2-0.5)}" y="${Y(0)+4}" text-anchor="middle">S S</text><text x="${X((zf+mt/2)/2+0.5)}" y="${Y(0)+4}" text-anchor="middle">N N</text>`;}
+ svg.innerHTML=o;}
+
+// ---------- 결과 ----------
+function checks(r,q){const L=[];
+ if(!r.stable){L.push(['bad','불안정','자석 힘이 판스프링보다 커서 가동부가 한쪽으로 붙어요. 자석 간격을 넓히거나 판스프링을 짧게 하세요.']);}
+ else{L.push(['ok','안정','유효 강성이 양수라 가운데로 돌아와요.']);
+  L.push(r.robust&&r.fnLo>=0.6*r.fn?['ok','오차 여유',`자석 힘이 ±10% 달라져도 f<sub>n</sub> ${fmt(r.fnLo,2)}~${fmt(r.fnHi,2)} Hz로 안정해요.`]:r.robust?['warn','오차에 민감',`자석 힘이 ±10% 달라지면 f<sub>n</sub>이 ${fmt(r.fnLo,2)}~${fmt(r.fnHi,2)} Hz로 크게 바뀌어요. 시제품에서 간격을 꼭 확인하세요.`]:['warn','오차에 취약','자석 힘이 10% 세지면 불안정해져요. 판스프링을 길게 하거나 폭을 좁혀 보세요.']);
+  L.push(r.T[6]<=0.5?['ok','6 Hz 목표',`6 Hz 전달률 ${fmt(r.T[6])} (목표 0.5 이하)`]:['warn','6 Hz 목표',`6 Hz 전달률 ${fmt(r.T[6])}로 목표 0.5보다 커요.`]);
+  L.push(r.T[4]<1?['ok','4 Hz',`4 Hz 전달률 ${fmt(r.T[4])}로 떨림이 줄어요.`]:['warn','4 Hz 증폭',`4 Hz 전달률 ${fmt(r.T[4])}. 고유진동수를 더 낮춰야 해요.`]);
+  L.push(r.inside?['ok','이동 범위',`처짐 ${fmt(r.sag,1)} + 떨림 ${q.amp} = ${fmt(r.move,1)} mm ≤ 구리판 여유 ${fmt(r.allow,1)} mm`]:['warn','이동 범위',`처짐 ${fmt(r.sag,1)} + 떨림 ${q.amp} = ${fmt(r.move,1)} mm가 구리판 여유 ${fmt(r.allow,1)} mm를 넘어 감쇠가 약해져요.`]);
+  if(r.move>6)L.push(['warn','해석 범위',`이동량이 자석 해석 범위 ±6 mm를 넘어요.`]);}
+ L.push(r.rel.lv==='hi'?['ok','데이터',`자석 조합 해석 ${r.rel.t} (대칭 오차 ${fmt(r.rel.a,1)}%)`]:r.rel.lv==='mid'?['warn','데이터',`자석 조합 해석 ${r.rel.t} (대칭 오차 ${fmt(r.rel.a,1)}%)`]:['bad','데이터',`자석 조합 ${r.rel.t}${r.rel.a!=null?` (대칭 오차 ${fmt(r.rel.a,1)}%)`:''}. 결과를 믿기 어려워요.`]);
+ if(r.flag==='weak')L.push(['warn','자석 약함','간격 10 mm까지 좁혀도 목표 고유진동수에 못 미쳐요. 더 강한 자석을 고르세요.']);
+ if(r.flag==='strong')L.push(['warn','자석 강함','간격 20 mm에서도 목표보다 자석이 세요. 약한 자석이나 짧은 판스프링을 고르세요.']);
+ if(r.flag==='soft')L.push(['warn','판스프링 약함','판스프링만으로도 목표보다 부드러워요. 판스프링을 짧게 하거나 폭을 넓히세요.']);
+ return L;}
+function renderResults(){const r=S.res,q=S.cfg,v=$('#verdict');
+ const met=[['판스프링 강성 k<sub>s</sub>',fmt(r.ks,1)+' N/m'],['구리판 감쇠 c',fmt(r.c,3)+' N·s/m'],['가동부 질량',fmt(r.m*1000,1)+' g']];
+ if(!r.ok){v.className='verdict idle';v.innerHTML=`<b>${!q.mov&&!q.fix?'가동 자석과 고정 자석':!q.mov?'가동 자석':'고정 자석'}을 골라 끼워 주세요</b><span>판스프링과 구리판은 기본 치수가 들어가 있어요.</span>`;
+  $('#met').innerHTML=met.map(m=>`<div><dt>${m[0]}</dt><dd>${m[1]}</dd></div>`).join('');$('#checks').innerHTML='<li><span></span><span class="fine">자석을 모두 고르면 점검 결과가 나와요.</span></li>';
+  $('#ttab').innerHTML='';chart($('#fig'),{curves:[],band:q.band});return;}
+ if(!r.stable){v.className='verdict bad';v.innerHTML=`<b>불안정</b><span>자석 힘(${fmt(r.km,1)} N/m)이 판스프링(${fmt(r.ks,1)} N/m)보다 커요. 자석 간격을 넓혀 주세요.</span>`;}
+ else{v.className='verdict';v.innerHTML=`<b>${q.band[0]}~${q.band[1]} Hz 떨림 평균 ${Math.round((1-r.avgT)*100)}% 감소</b><span>f<sub>n</sub> ${fmt(r.fn,2)} Hz · ζ ${fmt(r.zeta,2)} · 6 Hz 전달률 ${fmt(r.T[6])} · 공극 ${fmt(r.g,1)} mm</span>`;}
+ met.splice(1,0,['자석 음의 강성 k<sub>mag</sub>','−'+fmt(r.km,1)+' N/m'],['유효 강성 k<sub>eff</sub>',fmt(r.keff,1)+' N/m']);
+ met.push(['고유진동수 f<sub>n</sub>',fmt(r.fn,2)+' Hz'],['감쇠비 ζ',fmt(r.zeta,2)],['자석 간격 (공극)',fmt(r.g,1)+' mm'],['자석 묶음 폭',fmt(r.stack,1)+' mm'],[`음식 ${q.food} g 처짐`,fmt(r.sag,1)+' mm'],['가동부 지지 예압',fmt(r.pre,1)+' mm'],['부품 무게 합',fmt(r.parts,1)+' g']);
+ $('#met').innerHTML=met.map(m=>`<div><dt>${m[0]}</dt><dd>${m[1]}</dd></div>`).join('');
+ $('#checks').innerHTML=checks(r,q).map(c=>`<li class="ck-${c[0]}"><i aria-hidden="true">${c[0]==='ok'?'✓':c[0]==='warn'?'!':'×'}</i><span><b>${c[1]}</b>${c[2]}</span></li>`).join('');
+ const fs=[1,4,5,6,8,10,12];
+ $('#ttab').innerHTML=r.stable?`<tr><th>주파수</th>${fs.map(f=>`<th>${f===1?'1 Hz 식사':f+' Hz'}</th>`).join('')}</tr><tr><td>전달률</td>${fs.map(f=>`<td>${fmt(r.T[f])}</td>`).join('')}</tr><tr><td>떨림 감소</td>${fs.map(f=>`<td>${f===1?'따라감':r.T[f]<1?Math.round((1-r.T[f])*100)+'%':'증폭'}</td>`).join('')}</tr>`:'';
+ const curves=r.stable?[{k:r.keff,c:r.c,m:r.m,cls:'c0'}]:[];let leg='';
+ if(S.recCfg&&JSON.stringify(S.recCfg)!==JSON.stringify(q)){const rr=compute({...S.recCfg,band:q.band});if(rr.ok&&rr.stable){curves.push({k:rr.keff,c:rr.c,m:rr.m,cls:'c1'});leg=' · 점선: 추천 구성';}}
+ $('#ctitle').innerHTML='떨림 전달률'+(leg?`<span class="fine" style="font-weight:400">${leg}</span>`:'');
+ chart($('#fig'),{curves,band:q.band,fn:r.stable?r.fn:null});}
+
+// ---------- 그래프 ----------
+function chart(el,o){el._o=o;if(!el._ro){el._ro=new ResizeObserver(()=>drawChart(el));el._ro.observe(el);}drawChart(el);}
+function drawChart(el){const o=el._o,W=el.clientWidth,H=el.clientHeight;if(!o||!W||!H)return;
+ const ml=40,mr=16,mt=12,mb=40,f0=0.5,f1=14,ym=3,X=f=>ml+(f-f0)/(f1-f0)*(W-ml-mr),Y=t=>mt+(1-Math.min(t,ym)/ym)*(H-mt-mb);
+ let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="주파수별 떨림 전달률 그래프">`;
+ if(o.band)s+=`<rect class="bandr" x="${X(o.band[0])}" y="${mt}" width="${X(o.band[1])-X(o.band[0])}" height="${H-mt-mb}"/><text x="${(X(o.band[0])+X(o.band[1]))/2}" y="${mt+16}" text-anchor="middle">떨림 대역 ${o.band[0]}~${o.band[1]} Hz</text>`;
+ [0,0.5,1,1.5,2,2.5,3].forEach(t=>{s+=`<line class="gl" x1="${ml}" x2="${W-mr}" y1="${Y(t)}" y2="${Y(t)}"/><text x="${ml-6}" y="${Y(t)+4}" text-anchor="end">${t}</text>`;});
+ for(let f=1;f<=14;f+=W<520?2:1)s+=`<text x="${X(f)}" y="${H-mb+18}" text-anchor="middle">${f}</text>`;
+ s+=`<text x="${W-mr}" y="${H-4}" text-anchor="end">떨림 주파수 (Hz)</text>`;
+ s+=`<line class="l1" x1="${ml}" x2="${W-mr}" y1="${Y(1)}" y2="${Y(1)}"/><line class="l5" x1="${ml}" x2="${W-mr}" y1="${Y(0.5)}" y2="${Y(0.5)}"/><text x="${W-mr}" y="${Y(0.5)-6}" text-anchor="end" style="fill:var(--org)">목표 0.5</text>`;
+ o.curves.forEach((c,ci)=>{let d='',pk=0,pf=0;for(let f=f0;f<=f1+1e-9;f+=0.05){const t=Tf(f,c.k,c.c,c.m);if(t>pk){pk=t;pf=f;}d+=(d?'L':'M')+X(f).toFixed(1)+' '+Y(t).toFixed(1);}
+  s+=`<path class="${c.cls}" d="${d}"/>`;if(ci===0)s+=`<text x="${clamp(X(pf),ml+50,W-mr-60)}" y="${pk>ym?mt+34:Y(pk)-8}" text-anchor="middle" style="fill:var(--ink)">최대 ${fmt(pk,2)}${pk>ym?' (위로 잘림)':''}</text>`;});
+ if(o.fn)s+=`<line class="fnl" x1="${X(o.fn)}" x2="${X(o.fn)}" y1="${mt}" y2="${H-mb}"/><text x="${X(o.fn)+5}" y="${H-mb-8}">f<tspan baseline-shift="sub" font-size="10">n</tspan> ${fmt(o.fn,2)}</text>`;
+ if(!o.curves.length)s+=`<text x="${W/2}" y="${H/2}" text-anchor="middle" style="fill:var(--ink)">자석을 고르면 그래프가 나와요</text>`;
+ s+=`<g class="hov" style="display:none"><line class="hv" y1="${mt}" y2="${H-mb}"/><text class="tip" y="${mt+34}"></text></g><rect x="${ml}" y="${mt}" width="${W-ml-mr}" height="${H-mt-mb}" fill="transparent" class="hit"/></svg>`;
+ el.innerHTML=s;const g=$('.hov',el),hit=$('.hit',el);
+ if(o.curves.length){hit.addEventListener('pointermove',e=>{const b=el.getBoundingClientRect(),x=e.clientX-b.left,f=clamp(f0+(x-ml)/(W-ml-mr)*(f1-f0),f0,f1),c=o.curves[0],t=Tf(f,c.k,c.c,c.m);
+  g.style.display='';$('line',g).setAttribute('x1',x);$('line',g).setAttribute('x2',x);const tx=$('text',g);tx.setAttribute('x',x>W-150?x-8:x+8);tx.setAttribute('text-anchor',x>W-150?'end':'start');tx.textContent=`${f.toFixed(1)} Hz · T ${t.toFixed(2)}`;});
+  hit.addEventListener('pointerleave',()=>{g.style.display='none';});}}
+new ResizeObserver(()=>{if(S.view==='product')drawDiagram();}).observe($('#dg'));
+
+// ---------- 시작 ----------
+function start(d){if(d&&d.ans)S={...S,...d};const h=location.hash.slice(1);go(VIEWS[h]?h:(d&&d.view)||'home',false);}
+window.claude?.hot?.snapshot?.(()=>({view:S.view,step:S.step,ans:S.ans,cfg:S.cfg,tab:S.tab,recCfg:S.recCfg}));
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+
+<script>
+if('serviceWorker' in navigator){window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{});});}
+</script>
+</body>
+</html>
