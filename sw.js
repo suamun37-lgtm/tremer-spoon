@@ -1,6 +1,6 @@
 // 떨림 숟가락 설계 도우미 — 오프라인 저장 파일
 // 내용을 고친 뒤 다시 올릴 때는 아래 버전 숫자를 하나 올리세요 (v1 → v2).
-const CACHE = 'spoon-app-v1';
+const CACHE = 'spoon-app-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'];
 
